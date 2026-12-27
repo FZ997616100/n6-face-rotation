@@ -38,7 +38,7 @@ import java.util.Locale;
 import java.util.Set;
 
 public final class SettingsActivity extends Activity {
-    private static final String ABOUT = "工作方式\n亮屏且解锁后，在全局或所选应用内监听手机方向变化。方向变化后立即请求 OPPO 原生 AON 人脸方向识别。\n\n旋转规则\n点击系统的旋转建议按钮时，优先采用这次手动选择，之前的人脸结果不会覆盖；之后再次转动手机可以重新识别。\n应用明确要求的横屏、竖屏或锁定方向优先，例如视频全屏及退出全屏；这些页面交由系统处理，不发起新的人脸识别。应用切换方向时先由系统完成切换，切换前的旧识别结果不会覆盖新方向。\n未限定方向的页面，有脸：按人脸相对手机的方向调整屏幕，优先于系统自动旋转开关。\n无脸或识别失败：系统自动旋转开启则交回系统正常旋转；关闭则保持此刻屏幕方向，不退回人脸旋转前的旧锁定方向。之后开启自动旋转会恢复系统判断。关闭模块、离开生效范围或锁屏后停止覆盖，恢复系统原有规则。\n\n应用范围\n“全局”对当前用户的应用生效；“所选应用”只在勾选的应用内生效。切换模式会保留勾选。关闭总开关即停用本模块。\n\n启用方法\n需要 Root 和 LSPosed。安装 APK，在 LSPosed 启用本模块，作用域选择“系统框架”和“AONService”，然后重启。需要控制的应用在本应用内选择，无需逐个加入 LSPosed 作用域。\n\n适用环境\n目前验证环境为 OPPO Find N6、ColorOS 17。其他机型、ROM 或系统升级后需要重新验证。\n\n功耗与隐私\n等待识别可选约 0.2、0.5、0.8 秒，默认 0.8 秒。单次预算从方向变化触发的请求开始计时，包含服务连接和启动；较短响应快，但更易漏掉暗处迟到的人脸结果。此设置不改变原生曝光。有有效结果会提前结束；原生硬件关闭可能有延迟。档位修改从下一次请求生效，不改变当前请求的预算。锁屏、关屏或离开所选应用时停止本模块监听并取消当前请求。尚未实测电池功耗。\n应用选择保存在本机，本模块不保存或上传人脸图像。运行日志会记录角度和检测状态，Root 诊断记录可能包含前台应用包名。";
+    private static final String ABOUT = "工作方式\n亮屏解锁后，模块只在生效范围内监听陀螺仪。把手机顺时针或逆时针转约 30° 以上，停稳后短暂调用 OPPO 原生 AON 识别人脸方向。平放时也能触发。只前后倾斜或轻微晃动不会触发。\n\n旋转规则\n点击系统的旋转建议按钮时，优先采用这次手动选择，之前的人脸结果不会覆盖；之后再次转动手机可以重新识别。\n应用主动切换横竖屏时先按应用要求处理，例如进入或退出视频全屏，之前的识别结果不会阻止切换。之后再次转动手机，横屏、竖屏及普通锁定方向页面也会短时识别人脸；有有效结果时可调整当前方向。桌面与最近任务临时锁定方向、跟随后方页面和禁止传感器旋转的页面仍保留系统行为。\n未限定方向的页面，有脸：按人脸相对手机的方向调整屏幕，优先于系统自动旋转开关。\n无脸或识别失败：系统自动旋转开启则交回系统正常旋转；关闭则保持此刻屏幕方向，不退回人脸旋转前的旧锁定方向。之后开启自动旋转会恢复系统判断。关闭模块、离开生效范围或锁屏后停止覆盖，恢复系统原有规则。\n\n应用范围\n“全局”对当前用户的应用生效；“所选应用”只在勾选的应用内生效。切换模式会保留勾选。关闭总开关即停用本模块。\n\n启用方法\n需要 Root 和 LSPosed。安装 APK，在 LSPosed 启用本模块，作用域选择“系统框架”和“AONService”，然后重启。需要控制的应用在本应用内选择，无需逐个加入 LSPosed 作用域。\n\n适用环境\n目前验证环境为 OPPO Find N6、ColorOS 17。其他机型、ROM 或系统升级后需要重新验证。\n\n功耗与隐私\n等待识别可选约 0.2、0.5、0.8 秒，默认 0.8 秒。从发起请求开始计时，包含服务连接和启动。时间越短，越容易漏掉暗处迟到的人脸结果。此设置不改变原生曝光。有有效结果会提前结束；原生硬件关闭可能有延迟。档位修改从下一次请求生效，不改变当前请求的预算。锁屏、关屏或离开所选应用时停止本模块监听并取消当前请求。尚未实测电池功耗。\n应用选择保存在本机，本模块不保存或上传人脸图像。运行日志会记录角度和检测状态，Root 诊断记录可能包含前台应用包名。";
     private final ArrayList<App> apps = new ArrayList<>();
     private final ArrayList<App> visibleApps = new ArrayList<>();
     private final LruCache<String, Drawable> icons = new LruCache<>(48);
@@ -72,7 +72,7 @@ public final class SettingsActivity extends Activity {
         title.setTypeface(null, Typeface.BOLD);
         title.setPadding(0, dp(24), 0, dp(8));
         page.addView(title);
-        TextView description = text("转动手机时短暂识别人脸方向\n有脸优先旋转，无脸遵循系统开关", 14, Color.rgb(100, 106, 115));
+        TextView description = text("转动手机约 30°，停稳后识别人脸方向\n有脸优先旋转，无脸遵循系统开关", 14, Color.rgb(100, 106, 115));
         description.setPadding(0, 0, 0, dp(20));
         page.addView(description);
 
@@ -112,7 +112,7 @@ public final class SettingsActivity extends Activity {
             changed();
         });
         page.addView(wait, new LinearLayout.LayoutParams(-1, -2));
-        TextView waitHelp = text("较短响应快，但更易漏掉暗处迟到结果；从下一次识别生效", 13, Color.rgb(100, 106, 115));
+        TextView waitHelp = text("0.5 和 0.8 秒档会等转动结束约 0.2 秒后再判断。0.2 秒档响应快，暗处更容易漏识别。", 13, Color.rgb(100, 106, 115));
         waitHelp.setPadding(0, 0, 0, dp(8));
         page.addView(waitHelp, new LinearLayout.LayoutParams(-1, -2));
 

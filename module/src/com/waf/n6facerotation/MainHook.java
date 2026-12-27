@@ -52,9 +52,9 @@ public final class MainHook implements IXposedHookLoadPackage {
                 Context context = (Context) param.args[0];
                 try {
                     install(context.getClassLoader(), lp.processName);
-                    Log.i(TAG, "0.4.12 hooks installed process=" + lp.processName);
+                    Log.i(TAG, "0.4.20 hooks installed process=" + lp.processName);
                 } catch (Throwable error) {
-                    Log.i(TAG, "hook installation failed " + error.getClass().getSimpleName());
+                    Log.e(TAG, "AON rotation hook installation failed", error);
                 }
             }
         });
@@ -68,8 +68,43 @@ public final class MainHook implements IXposedHookLoadPackage {
         }
     }
 
-    private static void install(ClassLoader loader, String processName) {
-        Class<?> helper = XposedHelpers.findClass("k.c", loader);
+    // The same obfuscated class names exist with different purposes in both ROMs.
+    // Resolve the entire rotation path before registering any hook.
+    static final class AonLayout {
+        final Class<?> helper, mask, state;
+        final String dispatch, normalize, roll, result, handler;
+
+        AonLayout(ClassLoader loader) throws ReflectiveOperationException {
+            boolean newer;
+            try {
+                Class.forName("r.a", false, loader).getDeclaredMethod("L", int.class, ArrayList.class);
+                newer = true;
+            } catch (ClassNotFoundException | NoSuchMethodException oldLayout) {
+                newer = false;
+            }
+            helper = Class.forName(newer ? "j.c" : "k.c", false, loader);
+            mask = Class.forName(newer ? "j.b" : "k.b", false, loader);
+            state = Class.forName(newer ? "r.a" : "s.a", false, loader);
+            dispatch = newer ? "L" : "I";
+            normalize = newer ? "K" : "H";
+            roll = newer ? "e" : "l";
+            result = newer ? "b" : "i";
+            handler = newer ? "f" : "m";
+            helper.getDeclaredMethod("a", HashSet.class);
+            mask.getDeclaredConstructor(helper, int.class, int.class);
+            state.getDeclaredMethod(dispatch, int.class, ArrayList.class);
+            state.getDeclaredMethod(normalize);
+            state.getDeclaredMethod("h");
+            if (state.getDeclaredField(roll).getType() != float.class
+                    || state.getDeclaredField(result).getType() != int.class)
+                throw new NoSuchFieldException("Unsupported AON rotation fields");
+        }
+    }
+
+    private static void install(ClassLoader loader, String processName) throws ReflectiveOperationException {
+        AonLayout layout = new AonLayout(loader);
+        Class<?> helper = layout.helper;
+        Log.i(TAG, "AON rotation callback=" + layout.state.getName() + "." + layout.dispatch);
         XposedHelpers.findAndHookMethod(helper, "a", HashSet.class, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
                 p.setObjectExtra("previousRotation", rotationRequest.get());
@@ -80,7 +115,7 @@ public final class MainHook implements IXposedHookLoadPackage {
                 if (previous == null) rotationRequest.remove(); else rotationRequest.set(previous);
             }
         });
-        XposedHelpers.findAndHookConstructor("k.b", loader, helper, int.class, int.class, new XC_MethodHook() {
+        XposedHelpers.findAndHookConstructor(layout.mask, helper, int.class, int.class, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
                 int mask = (Integer) p.args[1];
                 if (Boolean.TRUE.equals(rotationRequest.get()) && (Integer) p.args[2] == 0 && mask != 0) {
@@ -120,7 +155,7 @@ public final class MainHook implements IXposedHookLoadPackage {
                 if (p.hasThrowable()) { validAngle.remove(); phoneRollForFrame.remove(); }
             }
         });
-        XposedHelpers.findAndHookMethod("s.a", loader, "I", int.class, ArrayList.class, new XC_MethodHook() {
+        XposedHelpers.findAndHookMethod(layout.state, layout.dispatch, int.class, ArrayList.class, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) throws Throwable {
                 if (Boolean.TRUE.equals(validAngle.get())) {
                     ArrayList<?> faces = (ArrayList<?>) p.args[1];
@@ -161,16 +196,16 @@ public final class MainHook implements IXposedHookLoadPackage {
             }
             @Override protected void afterHookedMethod(MethodHookParam p) { validAngle.remove(); phoneRollForFrame.remove(); }
         });
-        XposedHelpers.findAndHookMethod("s.a", loader, "H", new XC_MethodHook() {
+        XposedHelpers.findAndHookMethod(layout.state, layout.normalize, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
                 Integer phoneRoll = phoneRollForFrame.get();
                 if (!Boolean.TRUE.equals(validAngle.get()) || !Boolean.TRUE.equals(sensorHubProvidesOrientation)
                         || phoneRoll == null || (phoneRoll != 0 && phoneRoll != 90 && phoneRoll != 180 && phoneRoll != 270)) return;
                 // The stock state machine folds upside-down faces back to upright.
                 // Our independent controller consumes all four relative directions.
-                float roll = XposedHelpers.getFloatField(p.thisObject, "l");
+                float roll = XposedHelpers.getFloatField(p.thisObject, layout.roll);
                 if (roll < 0f) roll += 360f;
-                XposedHelpers.setIntField(p.thisObject, "i", (int) roll);
+                XposedHelpers.setIntField(p.thisObject, layout.result, (int) roll);
                 p.setResult(null);
             }
         });

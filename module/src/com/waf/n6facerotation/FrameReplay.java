@@ -23,7 +23,7 @@ public final class FrameReplay {
         if (!"com.aiunit.aon.ui".equals(Application.getProcessName())) {
             return "FRAME_REPLAY REFUSED: requires com.aiunit.aon.ui";
         }
-        StringBuilder report = new StringBuilder("FRAME_REPLAY synthetic; real transform/I; sensor-info=true expectations only; no camera\n");
+        StringBuilder report = new StringBuilder("FRAME_REPLAY synthetic; real transform and rotation callback; sensor-info=true expectations only; no camera\n");
         Map<String, Object> values = null;
         Object previousQueue = null;
         boolean hadQueue = false;
@@ -59,15 +59,14 @@ public final class FrameReplay {
                     .getDeclaredConstructor().newInstance();
             Method transform = operator.getClass().getDeclaredMethod("transform", Object.class);
             Method facesMethod = engine.getClass().getDeclaredMethod("m");
-            Class<?> stateClass = Class.forName("s.a", true, loader);
-            Method rotation = stateClass.getDeclaredMethod("I", int.class, ArrayList.class);
+            MainHook.AonLayout layout = new MainHook.AonLayout(loader);
+            Class<?> stateClass = layout.state;
+            Method rotation = stateClass.getDeclaredMethod(layout.dispatch, int.class, ArrayList.class);
             Object state = allocate(stateClass);
-            field(stateClass, "i").setInt(state, -1);
-            field(stateClass, "j").setInt(state, -1);
-            field(stateClass, "k").setInt(state, 0);
-            field(stateClass, "l").setFloat(state, 0f);
+            stateClass.getDeclaredMethod("h").invoke(state);
+            field(stateClass, layout.roll).setFloat(state, 0f);
             final ArrayList<Integer> events = new ArrayList<>();
-            // K() can only reach this private handler. No message enters a looper queue.
+            // Only this private handler receives the replay output.
             Handler sink = new Handler(Looper.getMainLooper()) {
                 @Override public boolean sendMessageAtTime(Message message, long uptimeMillis) {
                     if (message.what != 2) throw new IllegalStateException("unexpected replay message");
@@ -76,7 +75,7 @@ public final class FrameReplay {
                     return true;
                 }
             };
-            field(stateClass, "m").set(state, sink);
+            field(stateClass, layout.handler).set(state, sink);
 
             int frames = 0;
             frames += replay("baseline", loader, operator, transform, engine, facesMethod,
@@ -124,7 +123,7 @@ public final class FrameReplay {
                         operator, transform, engine, facesMethod, state, rotation, queue, events,
                         test[0], 0, (int) test[1], 1, (int) test[2], report);
             }
-            report.append("PASS true-branch original-transform/shared-face preservation/literal I callback assertions: ")
+            report.append("PASS true-branch original-transform/shared-face preservation/rotation callback assertions: ")
                     .append(frames).append(" frames. Installed hooks exercised; real HAL/side-lying face coordinates NOT accepted.");
         } catch (Throwable error) {
             Throwable cause = error instanceof InvocationTargetException
